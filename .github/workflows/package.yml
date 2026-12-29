@@ -359,12 +359,12 @@ jobs:
           python3 scripts/check-qsh-als-host.py | tee "$RUNNER_TEMP/check-qsh-als-host.log"
           test "$(tail -n 1 "$RUNNER_TEMP/check-qsh-als-host.log")" = "PASS qsh_als: 436 checks"
 
-      - name: PR #318 opt-in pen host validation
+      - name: PR #294 sleep charge-thermal host validation
         working-directory: device
         run: |
-          python3 scripts/check-sheng-pen-host.py
-          python3 drivers/ShengHidInput/test_pen_ble.py
-          python3 scripts/check-touch-wake-host.py
+          python3 scripts/check-battery-host.py
+          python3 scripts/check-charge-thermal-host.py
+          python3 scripts/check-boot-watchdog-policy.py
 
       - name: build ShengTabletUI userspace companion
         working-directory: device
