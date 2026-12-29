@@ -1,0 +1,104 @@
+name: seed-v102-intel
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  seed:
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out UniXNU-sheng v1.0.2
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU-sheng
+          ref: v1.0.2
+          path: device
+          submodules: recursive
+      - name: Check out pinned UniXNU core
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: e839161d2405ef2fcb4bea26ba72e6203aabc1bf
+          path: UniXNU
+          submodules: recursive
+      - name: Prepare host tools
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ipsw-tool"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/ipsw.tar.gz" "https://github.com/blacktop/ipsw/releases/download/v3.1.763/ipsw_3.1.763_macOS_x86_64.tar.gz"
+          tar -xzf "$RUNNER_TEMP/ipsw.tar.gz" -C "$RUNNER_TEMP/ipsw-tool"
+          IPSW_BIN="$(find "$RUNNER_TEMP/ipsw-tool" -maxdepth 2 -type f -name ipsw -perm -u+x -print -quit)"
+          test -n "$IPSW_BIN"
+          sudo install -m 755 "$IPSW_BIN" /usr/local/bin/ipsw
+          test -x /usr/bin/aea
+          /usr/bin/hdiutil help >/dev/null
+      - name: Patch storage layout and configure core
+        run: |
+          python3 tools/patch_unixnu_sheng.py device --partition-gib 168 --data-gib 148
+          UniXNU/unixnu defconfig sheng_macos_defconfig -D "$PWD/device" --os macos-27
+      - name: Build 148GiB Data seed (0706, auto-login) bound to upstream v1.0.2 UUID
+        env:
+          UNIXNU_UNIQUE_CHIP_ID: 554c6a89
+        run: |
+          python3 - <<'PY'
+          import json
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, str(Path("UniXNU/scripts").resolve()))
+          from unixnu.cli import parser
+          from unixnu.config import Context
+          from unixnu.ipsw import Ipsw
+
+          args = parser().parse_args(["build", "userdata", "-D", str(Path("device").resolve()), "--os", "macos-27"])
+          ctx = Context(args)
+          os_image = Ipsw(ctx).disk_image("OS")
+          output = Path("data-v102-148gi-0706.dbr").resolve()
+          command = [
+              "sudo", "-n", sys.executable,
+              str(Path("UniXNU/scripts/make-macos-data-seed.py").resolve()),
+              str(os_image), str(output), "--gib", "148",
+              "--skip-setup", "--user-stdin", "--auto-login",
+              "--volume-uuid", "56044216-3C28-47F0-8DB9-3CABFF563892",
+          ]
+          payload = json.dumps({"name": "unixnu", "password": "0706"}) + "\n"
+          subprocess.run(command, input=payload, text=True, check=True)
+          print("SEED_FILE", output, output.stat().st_size)
+          PY
+          sudo -n chown "$(id -un)" data-v102-148gi-0706.dbr
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, plistlib, struct
+          p = Path("data-v102-148gi-0706.dbr")
+          data = p.read_bytes()
+          assert struct.unpack_from("<Q", data, 16)[0] == 148 << 30, "unexpected seed size"
+          sh = data.index(b"ShadowHashData")
+          start = data.rfind(b"bplist00", 0, sh)
+          outer = None
+          for n in range(300, 5000):
+              try:
+                  outer = plistlib.loads(data[start:start+n])
+                  break
+              except Exception:
+                  pass
+          assert outer is not None
+          inner = plistlib.loads(outer["ShadowHashData"][0])
+          pb = inner["SALTED-SHA512-PBKDF2"]
+          assert hashlib.pbkdf2_hmac("sha512", b"0706", pb["salt"], pb["iterations"], 128) == pb["entropy"], "password mismatch"
+          print("SEED_VERIFIED", p.stat().st_size, hashlib.sha256(data).hexdigest())
+          PY
+      - name: Upload Data seed
+        uses: actions/upload-artifact@v4
+        with:
+          name: data-seed-v102-148gi-0706
+          retention-days: 1
+          if-no-files-found: error
+          path: data-v102-148gi-0706.dbr
