@@ -366,6 +366,12 @@ jobs:
           python3 drivers/ShengHidInput/test_pen_ble.py
           python3 scripts/check-touch-wake-host.py
 
+      - name: QcaBluetooth #13 stylus advertisement host validation
+        working-directory: device
+        run: |
+          cd drivers/QcaBluetooth
+          python3 tools/test-ble-adv.py
+
       - name: PR #294 sleep charge-thermal host validation
         working-directory: device
         run: |
