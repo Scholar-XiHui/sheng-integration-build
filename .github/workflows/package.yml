@@ -56,6 +56,14 @@ on:
         description: "Required SHA-256 when data_seed_url is supplied"
         type: string
         default: ""
+      device_repository:
+        description: "Frozen device source repository (default: PR #360 head fork)"
+        type: string
+        default: "s89287021/UniXNU-sheng"
+      device_ref:
+        description: "Frozen device source commit SHA"
+        type: string
+        default: "634f8aa239e65a7ee436aa79f3e31235641e379a"
 
 permissions:
   contents: read
@@ -131,11 +139,11 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4
-      - name: Check out UniXNU-sheng PR #360 head
+      - name: Check out frozen integrated UniXNU-sheng source
         uses: actions/checkout@v4
         with:
-          repository: s89287021/UniXNU-sheng
-          ref: 634f8aa239e65a7ee436aa79f3e31235641e379a
+          repository: ${{ inputs.device_repository }}
+          ref: ${{ inputs.device_ref }}
           path: device
           submodules: recursive
       - uses: actions/checkout@v4
@@ -350,6 +358,13 @@ jobs:
         run: |
           python3 scripts/check-qsh-als-host.py | tee "$RUNNER_TEMP/check-qsh-als-host.log"
           test "$(tail -n 1 "$RUNNER_TEMP/check-qsh-als-host.log")" = "PASS qsh_als: 436 checks"
+
+      - name: PR #318 opt-in pen host validation
+        working-directory: device
+        run: |
+          python3 scripts/check-sheng-pen-host.py
+          python3 drivers/ShengHidInput/test_pen_ble.py
+          python3 scripts/check-touch-wake-host.py
 
       - name: build ShengTabletUI userspace companion
         working-directory: device
