@@ -1,0 +1,65 @@
+name: root-v102-intel
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  root:
+    runs-on: macos-26-intel
+    timeout-minutes: 180
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out UniXNU-sheng v1.0.2
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU-sheng
+          ref: v1.0.2
+          path: device
+          submodules: recursive
+      - name: Check out pinned UniXNU core
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: e839161d2405ef2fcb4bea26ba72e6203aabc1bf
+          path: UniXNU
+          submodules: recursive
+      - name: Prepare host tools
+        run: |
+          set -euo pipefail
+          python3 --version
+          mkdir -p "$RUNNER_TEMP/ipsw-tool"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/ipsw.tar.gz" "https://github.com/blacktop/ipsw/releases/download/v3.1.763/ipsw_3.1.763_macOS_x86_64.tar.gz"
+          tar -xzf "$RUNNER_TEMP/ipsw.tar.gz" -C "$RUNNER_TEMP/ipsw-tool"
+          IPSW_BIN="$(find "$RUNNER_TEMP/ipsw-tool" -maxdepth 2 -type f -name ipsw -perm -u+x -print -quit)"
+          test -n "$IPSW_BIN"
+          sudo install -m 755 "$IPSW_BIN" /usr/local/bin/ipsw
+          ipsw version
+          test -x /usr/bin/aea
+          /usr/bin/hdiutil help >/dev/null
+      - name: Patch storage layout for the existing unixnu GPT partition
+        run: |
+          python3 tools/patch_unixnu_sheng.py device --partition-gib 168 --data-gib 148 \
+            --report "$RUNNER_TEMP/unixnu-patch.json"
+          UniXNU/unixnu defconfig sheng_macos_defconfig -D "$PWD/device" --os macos-27
+      - name: Build v1.0.2 unixnu root image (168 GiB)
+        run: |
+          python3 tools/make_unixnu_root.py \
+            --unixnu "$GITHUB_WORKSPACE/UniXNU" \
+            --device "$GITHUB_WORKSPACE/device" \
+            --os macos-27 \
+            --partition-gib 168 \
+            --output "$GITHUB_WORKSPACE/unixnu-root-v102.img"
+          ls -lh unixnu-root-v102.img
+          shasum -a 256 unixnu-root-v102.img
+      - name: Upload v1.0.2 root image
+        uses: actions/upload-artifact@v4
+        with:
+          name: unixnu-root-v102-168gi
+          retention-days: 1
+          if-no-files-found: error
+          path: unixnu-root-v102.img
