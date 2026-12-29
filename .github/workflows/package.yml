@@ -366,6 +366,13 @@ jobs:
           python3 drivers/ShengHidInput/test_pen_ble.py
           python3 scripts/check-touch-wake-host.py
 
+      - name: PR #294 sleep charge-thermal host validation
+        working-directory: device
+        run: |
+          python3 scripts/check-battery-host.py
+          python3 scripts/check-charge-thermal-host.py
+          python3 scripts/check-boot-watchdog-policy.py
+
       - name: build ShengTabletUI userspace companion
         working-directory: device
         run: |
